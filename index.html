@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Courier System — DAA Route &amp; Knapsack Optimizer</title>
+  <link rel="stylesheet" href="static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 17h4V5H2v12h3"/>
+            <path d="M20 17h2v-3.34a4 4 0 0 0-1.17-2.83L19 9h-5v8h1"/>
+            <circle cx="7.5" cy="17.5" r="2.5"/>
+            <circle cx="17.5" cy="17.5" r="2.5"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Mini Courier System</h1>
+          <p class="subtitle">0/1 Knapsack Cargo Selection · Dijkstra Shortest Paths · Nearest-Neighbor TSP</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="engineBadge" class="engine-badge engine-local" title="Execution engine mode">
+          <span class="dot"></span>
+          <span id="engineLabel">Standalone JS Engine</span>
+        </span>
+        <button id="btnResetPreset" class="btn btn-secondary" type="button">Reset Default</button>
+        <button id="btnOptimize" class="btn btn-primary" type="button">Run Optimization</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alertBanner" class="alert-banner hidden" role="status"></div>
+
+    <!-- KPI Overview Strip -->
+    <section class="kpi-grid" aria-label="Optimization Summary">
+      <article class="kpi-card">
+        <div class="kpi-label">Vehicle Capacity Used</div>
+        <div class="kpi-value" id="kpiWeight">0 / 15 kg</div>
+        <div class="progress-track">
+          <div id="capacityBar" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="kpi-meta" id="kpiWeightMeta">0% utilization</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Optimal Cargo Value</div>
+        <div class="kpi-value accent-emerald" id="kpiValue">0</div>
+        <div class="kpi-meta" id="kpiParcelCount">0 of 0 parcels loaded</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Total Route Distance</div>
+        <div class="kpi-value accent-indigo" id="kpiDistance">0 km</div>
+        <div class="kpi-meta mono-truncate" id="kpiTourSummary">—</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Execution Time (Phase 4)</div>
+        <div class="kpi-value" id="kpiTime">0.0000 ms</div>
+        <div class="kpi-meta" id="kpiComplexity">DP O(n·W) + TSP O(k²·(V+E)logV)</div>
+      </article>
+    </section>
+
+    <!-- Main 2-Column Dashboard -->
+    <section class="workspace-grid">
+      <!-- Left Column: Configuration, Parcels, Roads -->
+      <div class="column-left">
+        <!-- Config Panel -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>1. Vehicle &amp; Sorting Controls</h2>
+            <span class="badge-tag">Phase 1 &amp; 2</span>
+          </div>
+          <div class="config-grid">
+            <label class="field">
+              <span>Vehicle Capacity (kg)</span>
+              <div class="capacity-input-row">
+                <input id="capacityInput" type="number" min="1" max="500" value="15">
+                <input id="capacityRange" type="range" min="1" max="50" value="15" aria-label="Capacity slider">
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Depot (Start &amp; Return)</span>
+              <select id="depotSelect"></select>
+            </label>
+
+            <div class="field field-full">
+              <span>Phase 1 Parcel Sort Criteria</span>
+              <div class="segmented" role="group" aria-label="Parcel sorting criteria">
+                <button type="button" class="seg-btn active" data-sort="value">Value (Desc)</button>
+                <button type="button" class="seg-btn" data-sort="deadline">Deadline (Asc)</button>
+                <button type="button" class="seg-btn" data-sort="urgency">Urgency (Val/Wt)</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Parcels Panel -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>2. Parcels Manifest</h2>
+            <span class="badge-tag" id="parcelTotalBadge">5 parcels</span>
+          </div>
+
+          <form id="parcelForm" class="inline-form parcel-form">
+            <input id="parcelId" type="text" placeholder="ID (P6)" maxlength="10" required>
+            <input id="parcelWeight" type="number" min="1" max="500" placeholder="Wt (kg)" required>
+            <input id="parcelValue" type="number" min="0" max="10000" placeholder="Value" required>
+            <input id="parcelDeadline" type="number" min="1" max="365" placeholder="Deadl." required>
+            <input id="parcelDest" type="text" list="nodeSuggestions" placeholder="Dest (A)" maxlength="12" required>
+            <button type="submit" class="btn btn-sm btn-primary">+ Add</button>
+          </form>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>ID</th>
+                  <th>Weight</th>
+                  <th>Value</th>
+                  <th>Ratio</th>
+                  <th>Deadline</th>
+                  <th>Dest</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="parcelsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Road Graph Edges Panel -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>3. Delivery Road Network</h2>
+            <span class="badge-tag" id="edgeTotalBadge">7 roads</span>
+          </div>
+
+          <form id="edgeForm" class="inline-form edge-form">
+            <input id="edgeU" type="text" list="nodeSuggestions" placeholder="From (Depot)" maxlength="16" required>
+            <input id="edgeV" type="text" list="nodeSuggestions" placeholder="To (F)" maxlength="16" required>
+            <input id="edgeWeight" type="number" min="1" step="any" placeholder="Dist (km)" required>
+            <button type="submit" class="btn btn-sm btn-primary">+ Road</button>
+          </form>
+
+          <datalist id="nodeSuggestions"></datalist>
+
+          <div class="table-wrap table-compact">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Node U</th>
+                  <th>Node V</th>
+                  <th>Distance</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="edgesBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Visual Graph, Route Breakdown, DP Table & Output -->
+      <div class="column-right">
+        <!-- Interactive Graph Canvas -->
+        <section class="panel graph-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Road Network &amp; Optimal TSP Route</h2>
+              <p class="panel-hint">Drag any node to rearrange layout · Highlighted edges trace shortest-path delivery tour</p>
+            </div>
+            <div class="graph-actions">
+              <button id="btnAnimateRoute" class="btn btn-sm btn-secondary" type="button">Animate Courier</button>
+              <button id="btnResetLayout" class="btn btn-sm btn-ghost" type="button">Auto Layout</button>
+            </div>
+          </div>
+
+          <div class="graph-legend">
+            <span><i class="legend-swatch swatch-depot"></i> Depot</span>
+            <span><i class="legend-swatch swatch-target"></i> Selected Stop</span>
+            <span><i class="legend-swatch swatch-idle"></i> Transit / Unused Node</span>
+            <span><i class="legend-line"></i> Active Delivery Path</span>
+          </div>
+
+          <div class="svg-stage">
+            <svg id="networkSvg" viewBox="0 0 700 400" role="img" aria-label="Interactive delivery road network graph"></svg>
+          </div>
+
+          <!-- Route Summary Box -->
+          <div class="route-summary">
+            <div class="route-row">
+              <span class="route-label">TSP Stop Sequence</span>
+              <div id="tspSequenceChips" class="route-chips"></div>
+            </div>
+            <div class="route-row">
+              <span class="route-label">Physical Road Path</span>
+              <div id="expandedPathText" class="mono-path">—</div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Leg</th>
+                  <th>Stop → Next Stop</th>
+                  <th>Shortest Road Path (Dijkstra)</th>
+                  <th>Leg Distance</th>
+                </tr>
+              </thead>
+              <tbody id="segmentsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Deep-Dive Tabs -->
+        <section class="panel tabs-panel">
+          <div class="tabs-bar" role="tablist">
+            <button type="button" class="tab-btn active" data-tab="tab-knapsack" role="tab" aria-selected="true">Phase 2: Knapsack DP Table</button>
+            <button type="button" class="tab-btn" data-tab="tab-dijkstra" role="tab" aria-selected="false">Phase 1 &amp; 3: Distances &amp; Sort</button>
+            <button type="button" class="tab-btn" data-tab="tab-console" role="tab" aria-selected="false">CLI Output Mirror</button>
+          </div>
+
+          <div id="tab-knapsack" class="tab-pane active">
+            <p class="panel-hint" id="dpHint">
+              Rows follow descending value order (matching <code>knapsack.py</code>). Highlighted cells trace the backtracking recovery path.
+            </p>
+            <div id="dpTableContainer" class="dp-scroll"></div>
+          </div>
+
+          <div id="tab-dijkstra" class="tab-pane">
+            <div class="split-insights">
+              <div>
+                <h3>Shortest Distances from <span id="dijkstraStartLabel">Depot</span></h3>
+                <div id="dijkstraGrid" class="distance-grid"></div>
+              </div>
+              <div>
+                <h3>Phase 1 Sorted Order (<span id="sortModeLabel">value</span>)</h3>
+                <ol id="sortedOrderList" class="sorted-list"></ol>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-console" class="tab-pane">
+            <pre id="cliOutput" class="cli-output"></pre>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="static/app.js"></script>
+</body>
+</html>
